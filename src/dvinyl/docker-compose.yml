@@ -1,0 +1,224 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Upstream DVinyl image
+    # (kyonew/dvinyl on Docker
+    # Hub, the upstream
+    # author's account),
+    # version-pinned to the
+    # 4.0.1 tag for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not
+    # latest. The image is
+    # bundled unmodified.
+    # DVinyl is MIT licensed
+    # (upstream LICENSE bundled
+    # verbatim as
+    # upstream-LICENSE.txt), and
+    # the DVinyl name is a
+    # trademark of its owner
+    # (see the .lang, disclosed
+    # in all 26 languages). It
+    # is a physical media
+    # collection manager
+    # (vinyl, CD, books, films,
+    # games and more) in one
+    # container: version 4
+    # keeps everything in one
+    # built-in SQLite file, so
+    # no external database
+    # server is needed
+    # (verified live: SQLite
+    # opened at
+    # /app/data/dvinyl.sqlite,
+    # no MongoDB involved).
+    image: kyonew/dvinyl:4.0.1
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Everything persistent
+    # stays under the single
+    # app data folder: its
+    # data/ subfolder is
+    # mounted at /app/data and
+    # holds the SQLite database
+    # (dvinyl.sqlite), the
+    # generated secrets
+    # (secrets.env and
+    # setup-token.txt, mode
+    # 600, see below) and any
+    # automatic backups. Its
+    # data/uploads/ subfolder
+    # is mounted at the
+    # upstream upload folder
+    # /app/public/uploads, so
+    # uploaded item images also
+    # stay inside the app data
+    # folder (verified live:
+    # uploads/items is created
+    # there). Deleting the app
+    # data folder deletes the
+    # collection, the images
+    # and the secrets.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/app/data
+      - /Volume1/DockerAppData/__APP_ID__/data/uploads:/app/public/uploads
+    # Web interface:
+    # http://<NAS>:18597/
+    # (3099 inside the
+    # container). Only this one
+    # port is published. There
+    # is no default account:
+    # on first start the
+    # wrapper generates random
+    # secrets (see below) and
+    # the setup page asks for
+    # the generated setup token
+    # in data/setup-token.txt
+    # (mode 600) in the app
+    # data folder before it
+    # creates the first
+    # administrator account, so
+    # whoever reaches the page
+    # first cannot claim the
+    # instance (verified live:
+    # wrong token gets 403,
+    # the generated token
+    # creates the admin, and
+    # /setup then redirects to
+    # the login page; public
+    # registration is not
+    # offered). The connection
+    # is plain HTTP, so use it
+    # only on a trusted LAN and
+    # never expose it to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages).
+    ports:
+      - "18597:3099"
+    # No secret is written in
+    # this file. The two
+    # secrets DVinyl requires
+    # (PASSJWT and
+    # SESSION_SECRET) and the
+    # first-run SETUP_TOKEN
+    # are generated randomly
+    # per installation by the
+    # entrypoint wrapper into
+    # data/secrets.env (mode
+    # 600) on first start and
+    # reused on every restart
+    # (verified live: the file
+    # is unchanged across
+    # restarts and no secret
+    # appears in the log).
+    # DVinyl itself refuses to
+    # start with empty or
+    # published placeholder
+    # secrets (verified live).
+    # Metadata API keys
+    # (Discogs, TMDB and the
+    # like) are optional and
+    # not set here: the app
+    # runs without them and
+    # the matching metadata
+    # source simply stays
+    # disabled. Third-party
+    # API disclosure: with no
+    # keys configured DVinyl
+    # sends no analytics or
+    # telemetry; when you add
+    # an item it may query the
+    # metadata provider for
+    # that media type (for
+    # example Discogs, Open
+    # Library, TMDB, IGDB,
+    # ScreenScraper,
+    # Rebrickable or
+    # BoardGameGeek) with the
+    # search terms you enter,
+    # and the official image
+    # carries the upstream
+    # ScreenScraper developer
+    # pair for that source;
+    # optional OIDC, AI assist
+    # and push settings only
+    # connect where you
+    # configure them
+    # (disclosed in the .lang
+    # in all 26 languages).
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - VINYL_PORT=3099
+      - PROD=false
+    # user: "0:0" is DELIBERATE
+    # for the entrypoint
+    # wrapper only: a freshly
+    # created, root-owned app
+    # data folder would
+    # otherwise be unwritable,
+    # so the wrapper generates
+    # the random secrets,
+    # hands the app data
+    # folder, the upload
+    # folder and the plugin
+    # cache folder to the
+    # unprivileged upstream
+    # user node (1000), and
+    # then drops privileges
+    # with su; the server
+    # itself runs as uid 1000.
+    # This root exemption is
+    # disclosed in the .lang
+    # in all 26 languages.
+    user: "0:0"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /app/data /app/public/uploads
+        if [ ! -s /app/data/secrets.env ]; then
+          umask 077
+          PASSJWT=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          SESSION_SECRET=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+          SETUP_TOKEN=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          printf 'PASSJWT=%s\nSESSION_SECRET=%s\nSETUP_TOKEN=%s\n' "$PASSJWT" "$SESSION_SECRET" "$SETUP_TOKEN" > /app/data/secrets.env
+          printf '%s\n' "$SETUP_TOKEN" > /app/data/setup-token.txt
+          umask 022
+        fi
+        chmod 600 /app/data/secrets.env /app/data/setup-token.txt
+        set -a
+        . /app/data/secrets.env
+        set +a
+        chown -R 1000:1000 /app/data /app/public/uploads /app/plugins 2>/dev/null || true
+        chmod 600 /app/data/secrets.env /app/data/setup-token.txt
+        exec su -m -s /bin/sh node -c 'exec node --import tsx app.ts'
+    # Healthcheck: the login
+    # page must answer on
+    # loopback. The image
+    # ships wget (verified
+    # live: exit 0 on /login,
+    # exit 1 on a 404 path).
+    # Proxy variables are
+    # unset first so the probe
+    # always goes directly to
+    # loopback. The server
+    # answers within a few
+    # seconds (verified live),
+    # but first-start database
+    # migrations under load
+    # get a 120 second start
+    # period.
+    healthcheck:
+      test: ["CMD-SHELL", "unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; wget -q -O /dev/null http://127.0.0.1:3099/login"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+x-app-meta:
+  web:
+    port: 18597
+    protocol: http
