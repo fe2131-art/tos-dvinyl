@@ -152,27 +152,16 @@ services:
       - TZ=${TZ:-Asia/Shanghai}
       - VINYL_PORT=3099
       - PROD=false
-    # user: "0:0" is DELIBERATE
-    # for the entrypoint
-    # wrapper only: a freshly
-    # created, root-owned app
-    # data folder would
-    # otherwise be unwritable,
-    # so the wrapper generates
-    # the random secrets,
-    # hands the app data
-    # folder, the upload
-    # folder and the plugin
-    # cache folder to the
-    # unprivileged upstream
-    # user node (1000), and
-    # then drops privileges
-    # with su; the server
-    # itself runs as uid 1000.
-    # This root exemption is
-    # disclosed in the .lang
-    # in all 26 languages.
-    user: "0:0"
+    # Non-root (V1 rectification):
+    # the wrapper generates the
+    # random secrets in the app
+    # data folder (which the
+    # installer gives to the
+    # unprivileged upstream user
+    # node, 1000) and the server
+    # itself runs as uid 1000,
+    # never as root.
+    user: "1000:1000"
     entrypoint:
       - /bin/sh
       - -c
@@ -184,17 +173,16 @@ services:
           PASSJWT=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
           SESSION_SECRET=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
           SETUP_TOKEN=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-          printf 'PASSJWT=%s\nSESSION_SECRET=%s\nSETUP_TOKEN=%s\n' "$PASSJWT" "$SESSION_SECRET" "$SETUP_TOKEN" > /app/data/secrets.env
-          printf '%s\n' "$SETUP_TOKEN" > /app/data/setup-token.txt
+          printf 'PASSJWT=%s\nSESSION_SECRET=%s\nSETUP_TOKEN=%s\n' "$$PASSJWT" "$$SESSION_SECRET" "$$SETUP_TOKEN" > /app/data/secrets.env
+          printf '%s\n' "$$SETUP_TOKEN" > /app/data/setup-token.txt
           umask 022
         fi
         chmod 600 /app/data/secrets.env /app/data/setup-token.txt
         set -a
         . /app/data/secrets.env
         set +a
-        chown -R 1000:1000 /app/data /app/public/uploads /app/plugins 2>/dev/null || true
         chmod 600 /app/data/secrets.env /app/data/setup-token.txt
-        exec su -m -s /bin/sh node -c 'exec node --import tsx app.ts'
+        exec node --import tsx app.ts
     # Healthcheck: the login
     # page must answer on
     # loopback. The image
